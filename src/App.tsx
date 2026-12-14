@@ -75,9 +75,14 @@ export default function App() {
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-8 px-6 py-3.5">
           <a
             href="#top"
-            className="shrink-0 whitespace-nowrap text-lg font-bold tracking-tight text-slate-900"
+            className="flex shrink-0 items-center gap-2.5 whitespace-nowrap text-lg font-bold tracking-tight text-slate-900"
           >
-            Touch Recorder
+            <img
+              src="/assets/app_logo.png"
+              alt="Touch Recorder"
+              className="h-8 w-8 rounded-lg object-cover"
+            />
+            <span>Touch Recorder</span>
           </a>
 
           <nav className="hidden items-center gap-6 text-sm font-medium text-slate-600 md:flex">

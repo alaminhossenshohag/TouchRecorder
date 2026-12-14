@@ -1,13 +1,19 @@
 import JSZip from 'jszip';
 
-const androidRawFiles = import.meta.glob<string>(
-  ['/android/**/*', '/.github/workflows/*.yml'],
+const androidTextFiles = import.meta.glob<string>(
+  ['/android/**/*.{kt,kts,xml,pro,properties,md}', '/.github/workflows/*.yml'],
   {
     query: '?raw',
     import: 'default',
     eager: true,
   }
 );
+
+const androidBinaryAssets = import.meta.glob<string>('/android/**/*.png', {
+  query: '?url',
+  import: 'default',
+  eager: true,
+});
 
 export interface ProjectFileEntry {
   path: string;
@@ -16,7 +22,7 @@ export interface ProjectFileEntry {
 }
 
 export function getAndroidProjectFiles(): ProjectFileEntry[] {
-  return Object.entries(androidRawFiles)
+  return Object.entries(androidTextFiles)
     .map(([rawPath, content]) => {
       const normalized = rawPath.startsWith('/') ? rawPath.slice(1) : rawPath;
       const parts = normalized.split('/');
@@ -36,6 +42,15 @@ export async function downloadAndroidProjectZip(): Promise<void> {
 
   for (const file of files) {
     zip.file(file.path, file.content);
+  }
+
+  for (const [rawPath, assetUrl] of Object.entries(androidBinaryAssets)) {
+    const normalized = rawPath.startsWith('/') ? rawPath.slice(1) : rawPath;
+    const res = await fetch(assetUrl);
+    if (res.ok) {
+      const buffer = await res.arrayBuffer();
+      zip.file(normalized, buffer);
+    }
   }
 
   const blob = await zip.generateAsync({ type: 'blob' });

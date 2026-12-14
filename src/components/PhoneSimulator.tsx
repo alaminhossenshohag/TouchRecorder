@@ -3,9 +3,10 @@ import {
   Bluetooth,
   GripVertical,
   Layers,
+  Pause,
   Play,
+  Repeat,
   RotateCcw,
-  Smartphone,
   Square,
   VolumeX,
   Wifi,
@@ -85,8 +86,16 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
   onReplayComplete,
 }) => {
   const [screenView, setScreenView] = useState<'app' | 'playground'>('app');
+  const [isRecordingPaused, setIsRecordingPaused] = useState(false);
 
-  // Target Mobile Playground state (to demonstrate real taps, toggles & swipes)
+  // Repeat limit & delay between runs (5-10s default 7s)
+  const [showReplayDialog, setShowReplayDialog] = useState(false);
+  const [repeatLimit, setRepeatLimit] = useState<number>(4);
+  const [waitBetweenRunsSec, setWaitBetweenRunsSec] = useState<number>(7);
+  const [currentRun, setCurrentRun] = useState<number>(1);
+  const [waitRemainingSec, setWaitRemainingSec] = useState<number | null>(null);
+
+  // Target Mobile Playground state
   const [counter, setCounter] = useState(0);
   const [toggles, setToggles] = useState({
     wifi: true,
@@ -97,14 +106,14 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
   const [ripples, setRipples] = useState<Ripple[]>([]);
 
   // Floating overlay position inside phone screen
-  const [overlayPos, setOverlayPos] = useState({ x: 16, y: 54 });
+  const [overlayPos, setOverlayPos] = useState({ x: 10, y: 50 });
   const overlayDragRef = useRef<{
     dragging: boolean;
     startX: number;
     startY: number;
     origX: number;
     origY: number;
-  }>({ dragging: false, startX: 0, startY: 0, origX: 16, origY: 54 });
+  }>({ dragging: false, startX: 0, startY: 0, origX: 10, origY: 50 });
 
   // Live capture state
   const screenRef = useRef<HTMLDivElement>(null);
@@ -135,6 +144,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
     trail: [],
   });
   const replayAbortRef = useRef<AbortController | null>(null);
+  const replayConfigRef = useRef({ repeatLimit: 4, waitBetweenRunsSec: 7 });
 
   const spawnRipple = useCallback((x: number, y: number, kind: 'live' | 'replay') => {
     const id = Date.now() + Math.random();
@@ -149,19 +159,23 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
     if (mode === 'RECORDING') {
       lastGestureEndRef.current = performance.now();
       nextGestureIdRef.current = 1;
+      setIsRecordingPaused(false);
       setScreenView('playground');
     } else if (mode === 'REPLAYING') {
       setScreenView('playground');
     } else {
+      setIsRecordingPaused(false);
+      setWaitRemainingSec(null);
       setLiveTrail([]);
       setReplayCursor({ visible: false, x: 0, y: 0, pressed: false, trail: [] });
     }
   }, [mode]);
 
-  // Execute exact-timing replay loop
+  // Execute exact-timing multi-run replay loop
   useEffect(() => {
     if (mode !== 'REPLAYING' || gestures.length === 0) return;
 
+    const { repeatLimit: totalRuns, waitBetweenRunsSec: cooldownSec } = replayConfigRef.current;
     const abortController = new AbortController();
     replayAbortRef.current = abortController;
     const { signal } = abortController;
@@ -209,102 +223,116 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
       try {
         await sleep(300);
 
-        for (let i = 0; i < gestures.length; i++) {
+        for (let run = 1; run <= totalRuns; run++) {
           if (signal.aborted) break;
-          const gesture = gestures[i];
-          onReplayStepChange(i + 1);
+          setCurrentRun(run);
+          setWaitRemainingSec(null);
 
-          // Exact wait delay
-          if (gesture.delayBeforeMs > 0) {
-            await sleep(gesture.delayBeforeMs);
-          }
-          if (signal.aborted) break;
+          for (let i = 0; i < gestures.length; i++) {
+            if (signal.aborted) break;
+            const gesture = gestures[i];
+            onReplayStepChange(i + 1);
 
-          const startPt = gesture.points[0] ?? { x: 160, y: 300, tOffsetMs: 0 };
-          const duration = Math.max(40, gesture.durationMs);
-
-          // Check if swipe begins inside the swipe zone
-          const screenRect = screenRef.current?.getBoundingClientRect();
-          const swipeRect = swipeZoneRef.current?.getBoundingClientRect();
-          const startInSwipe = Boolean(
-            screenRect &&
-              swipeRect &&
-              screenRect.left + startPt.x >= swipeRect.left &&
-              screenRect.left + startPt.x <= swipeRect.right &&
-              screenRect.top + startPt.y >= swipeRect.top &&
-              screenRect.top + startPt.y <= swipeRect.bottom
-          );
-
-          const trail: TouchPoint[] = [startPt];
-          let prevY = startPt.y;
-          setReplayCursor({
-            visible: true,
-            x: startPt.x,
-            y: startPt.y,
-            pressed: true,
-            trail: [...trail],
-          });
-
-          const startTime = performance.now();
-          await new Promise<void>((resolve, reject) => {
-            if (signal.aborted) {
-              reject(new DOMException('Aborted', 'AbortError'));
-              return;
+            if (gesture.delayBeforeMs > 0) {
+              await sleep(gesture.delayBeforeMs);
             }
-            let rafId = 0;
-            const onAbort = () => {
-              cancelAnimationFrame(rafId);
-              reject(new DOMException('Aborted', 'AbortError'));
-            };
-            signal.addEventListener('abort', onAbort, { once: true });
+            if (signal.aborted) break;
 
-            const frame = (now: number) => {
-              if (signal.aborted) return;
-              const elapsed = now - startTime;
-              const pt = interpolatePoint(gesture.points, Math.min(elapsed, duration));
-              trail.push(pt);
+            const startPt = gesture.points[0] ?? { x: 160, y: 300, tOffsetMs: 0 };
+            const duration = Math.max(40, gesture.durationMs);
 
-              if (gesture.type === 'SWIPE' && startInSwipe) {
-                const dy = pt.y - prevY;
-                if (Math.abs(dy) > 0.2) {
-                  setSwipeOffset((prev) => Math.max(-140, Math.min(140, prev + dy)));
+            const screenRect = screenRef.current?.getBoundingClientRect();
+            const swipeRect = swipeZoneRef.current?.getBoundingClientRect();
+            const startInSwipe = Boolean(
+              screenRect &&
+                swipeRect &&
+                screenRect.left + startPt.x >= swipeRect.left &&
+                screenRect.left + startPt.x <= swipeRect.right &&
+                screenRect.top + startPt.y >= swipeRect.top &&
+                screenRect.top + startPt.y <= swipeRect.bottom
+            );
+
+            const trail: TouchPoint[] = [startPt];
+            let prevY = startPt.y;
+            setReplayCursor({
+              visible: true,
+              x: startPt.x,
+              y: startPt.y,
+              pressed: true,
+              trail: [...trail],
+            });
+
+            const startTime = performance.now();
+            await new Promise<void>((resolve, reject) => {
+              if (signal.aborted) {
+                reject(new DOMException('Aborted', 'AbortError'));
+                return;
+              }
+              let rafId = 0;
+              const onAbort = () => {
+                cancelAnimationFrame(rafId);
+                reject(new DOMException('Aborted', 'AbortError'));
+              };
+              signal.addEventListener('abort', onAbort, { once: true });
+
+              const frame = (now: number) => {
+                if (signal.aborted) return;
+                const elapsed = now - startTime;
+                const pt = interpolatePoint(gesture.points, Math.min(elapsed, duration));
+                trail.push(pt);
+
+                if (gesture.type === 'SWIPE' && startInSwipe) {
+                  const dy = pt.y - prevY;
+                  if (Math.abs(dy) > 0.2) {
+                    setSwipeOffset((prev) => Math.max(-140, Math.min(140, prev + dy)));
+                  }
                 }
+                prevY = pt.y;
+
+                setReplayCursor({
+                  visible: true,
+                  x: pt.x,
+                  y: pt.y,
+                  pressed: true,
+                  trail: trail.slice(-30),
+                });
+
+                if (elapsed >= duration) {
+                  signal.removeEventListener('abort', onAbort);
+                  resolve();
+                } else {
+                  rafId = requestAnimationFrame(frame);
+                }
+              };
+              rafId = requestAnimationFrame(frame);
+            });
+
+            const endPt = gesture.points[gesture.points.length - 1] ?? startPt;
+            spawnRipple(endPt.x, endPt.y, 'replay');
+
+            if (gesture.type !== 'SWIPE' && screenRef.current) {
+              const rect = screenRef.current.getBoundingClientRect();
+              const target = document.elementFromPoint(rect.left + endPt.x, rect.top + endPt.y);
+              const clickable = target?.closest('[data-sim-clickable="true"]') as HTMLElement | null;
+              if (clickable) {
+                clickable.click();
               }
-              prevY = pt.y;
-
-              setReplayCursor({
-                visible: true,
-                x: pt.x,
-                y: pt.y,
-                pressed: true,
-                trail: trail.slice(-30),
-              });
-
-              if (elapsed >= duration) {
-                signal.removeEventListener('abort', onAbort);
-                resolve();
-              } else {
-                rafId = requestAnimationFrame(frame);
-              }
-            };
-            rafId = requestAnimationFrame(frame);
-          });
-
-          const endPt = gesture.points[gesture.points.length - 1] ?? startPt;
-          spawnRipple(endPt.x, endPt.y, 'replay');
-
-          // Dispatch real click to interactive playground widget for TAP / LONG_PRESS
-          if (gesture.type !== 'SWIPE' && screenRef.current) {
-            const rect = screenRef.current.getBoundingClientRect();
-            const target = document.elementFromPoint(rect.left + endPt.x, rect.top + endPt.y);
-            const clickable = target?.closest('[data-sim-clickable="true"]') as HTMLElement | null;
-            if (clickable) {
-              clickable.click();
             }
+
+            setReplayCursor((prev) => ({ ...prev, pressed: false }));
+            await sleep(90);
           }
 
-          setReplayCursor((prev) => ({ ...prev, pressed: false }));
-          await sleep(90);
+          setReplayCursor({ visible: false, x: 0, y: 0, pressed: false, trail: [] });
+
+          if (run < totalRuns && cooldownSec > 0 && !signal.aborted) {
+            for (let sec = cooldownSec; sec >= 1; sec--) {
+              if (signal.aborted) break;
+              setWaitRemainingSec(sec);
+              await sleep(1000);
+            }
+            setWaitRemainingSec(null);
+          }
         }
 
         if (!signal.aborted) {
@@ -328,11 +356,8 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
     };
   }, [mode, gestures, onReplayComplete, onReplayStepChange, spawnRipple]);
 
-  // Capture touches ONLY when mode === 'RECORDING' AND screenView === 'playground'
-  // Clicks on Touch Recorder App screen (Start Record, Finished Record, Start Replay)
-  // or on the Floating Overlay are NEVER recorded.
   const handleScreenPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (mode !== 'RECORDING' || screenView !== 'playground') return;
+    if (mode !== 'RECORDING' || screenView !== 'playground' || isRecordingPaused) return;
     if ((e.target as HTMLElement).closest('[data-overlay-exclude="true"]')) return;
 
     const rect = screenRef.current?.getBoundingClientRect();
@@ -354,7 +379,14 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
   };
 
   const handleScreenPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!activeStrokeRef.current.active || mode !== 'RECORDING' || screenView !== 'playground') return;
+    if (
+      !activeStrokeRef.current.active ||
+      mode !== 'RECORDING' ||
+      screenView !== 'playground' ||
+      isRecordingPaused
+    ) {
+      return;
+    }
     const rect = screenRef.current?.getBoundingClientRect();
     if (!rect) return;
 
@@ -406,7 +438,6 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
     });
   };
 
-  // Drag handler for Floating Overlay (explicitly excluded from recording)
   const handleOverlayPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     overlayDragRef.current = {
@@ -425,7 +456,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
     const dx = e.clientX - overlayDragRef.current.startX;
     const dy = e.clientY - overlayDragRef.current.startY;
     setOverlayPos({
-      x: Math.max(8, Math.min(140, overlayDragRef.current.origX + dx)),
+      x: Math.max(6, Math.min(64, overlayDragRef.current.origX + dx)),
       y: Math.max(36, Math.min(540, overlayDragRef.current.origY + dy)),
     });
   };
@@ -444,6 +475,14 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
   const renderSvgPath = (points: TouchPoint[]) => {
     if (points.length < 2) return '';
     return points.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+  };
+
+  const launchReplayWithConfig = () => {
+    const safeRepeat = Math.max(1, Math.min(999, repeatLimit || 1));
+    const safeWait = Math.max(0, Math.min(120, waitBetweenRunsSec || 0));
+    replayConfigRef.current = { repeatLimit: safeRepeat, waitBetweenRunsSec: safeWait };
+    setShowReplayDialog(false);
+    onStartReplay();
   };
 
   return (
@@ -509,25 +548,34 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
             <div className="flex h-[calc(100%-32px)] flex-col justify-between bg-white p-5">
               <div>
                 <div className="flex items-center gap-3">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-sky-200 bg-sky-50 text-sky-700">
-                    <Smartphone className="h-5 w-5" />
-                  </div>
+                  <img
+                    src="/assets/app_logo.png"
+                    alt="Touch Recorder Logo"
+                    className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 object-cover"
+                  />
                   <div>
                     <h2 className="text-lg font-bold tracking-tight text-slate-900">
                       Touch Recorder
                     </h2>
                     <p className="text-xs text-slate-500">
-                      {mode === 'IDLE' && 'Ready · App clicks excluded'}
+                      {mode === 'IDLE' && 'Ready · App & overlay clicks excluded'}
                       {mode === 'RECORDING' && 'Overlay active · Recording touches'}
                       {mode === 'REPLAYING' &&
-                        `Replaying step ${activeReplayStep ?? 1} of ${gestures.length}`}
+                        (waitRemainingSec !== null
+                          ? `Run ${currentRun}/${replayConfigRef.current.repeatLimit} done · Next in ${waitRemainingSec}s`
+                          : `Run ${currentRun}/${replayConfigRef.current.repeatLimit} · Step ${activeReplayStep ?? 1}/${gestures.length}`)}
                     </p>
                   </div>
                 </div>
 
                 {/* Exact 3 Buttons Requested */}
                 <div className="mt-6 space-y-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
-                  <p className="text-xs font-semibold text-slate-500">Controls</p>
+                  <div className="flex items-center justify-between text-xs text-slate-500">
+                    <span className="font-semibold">Controls</span>
+                    <span className="font-mono tabular-nums">
+                      Limit: {repeatLimit}x · Wait: {waitBetweenRunsSec}s
+                    </span>
+                  </div>
 
                   {/* 1. Start Record */}
                   <button
@@ -555,7 +603,9 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                   <button
                     type="button"
                     disabled={mode === 'RECORDING' || (mode === 'IDLE' && gestures.length === 0)}
-                    onClick={() => (mode === 'REPLAYING' ? onStopReplay() : onStartReplay())}
+                    onClick={() =>
+                      mode === 'REPLAYING' ? onStopReplay() : setShowReplayDialog(true)
+                    }
                     className="flex min-h-[50px] w-full items-center justify-center gap-2.5 rounded-xl border-2 border-emerald-600 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700 transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
                   >
                     {mode === 'REPLAYING' ? (
@@ -580,24 +630,21 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                     : `${gestures.length} gesture${gestures.length === 1 ? '' : 's'} saved`}
                 </p>
                 <p className="mt-1 leading-relaxed text-slate-500">
-                  Clicks inside Touch Recorder (Start Record, Finished Record, Start Replay) and on
-                  the Floating Overlay are never recorded.
+                  Start Replay asks your Repeat Limit (e.g. 4x) and runs automatically with a 5–10s
+                  pause between runs.
                 </p>
               </div>
             </div>
           ) : (
             /* VIEW 2: INTERACTIVE TARGET MOBILE SCREEN (TEST PLAYGROUND) */
             <div className="flex h-[calc(100%-32px)] flex-col gap-3 bg-slate-50 p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Mobile Test Playground</h3>
-                  <p className="text-[11px] text-slate-500">
-                    Tap buttons, flip toggles, or swipe the card pad
-                  </p>
-                </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Mobile Test Playground</h3>
+                <p className="text-[11px] text-slate-500">
+                  Tap buttons, flip toggles, or swipe the card pad
+                </p>
               </div>
 
-              {/* Interactive Counter Card */}
               <div className="rounded-2xl border border-slate-200 bg-white p-3.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-slate-500">Tap Counter</span>
@@ -633,7 +680,6 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                 </div>
               </div>
 
-              {/* Interactive Quick Toggles */}
               <div className="grid grid-cols-3 gap-2">
                 {(
                   [
@@ -662,7 +708,6 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                 })}
               </div>
 
-              {/* Interactive Swipe / Scroll Pad */}
               <div
                 ref={swipeZoneRef}
                 data-sim-swipe-zone="true"
@@ -696,7 +741,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
             </div>
           )}
 
-          {/* SVG Path Trail (Live Recording or Replay) */}
+          {/* SVG Path Trail */}
           <svg
             className="pointer-events-none absolute inset-0 z-20 h-full w-full"
             viewBox="0 0 328 610"
@@ -750,6 +795,111 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
             </div>
           )}
 
+          {/* REPLAY LIMIT & WAIT DIALOG INSIDE PHONE */}
+          {showReplayDialog && (
+            <div
+              data-overlay-exclude="true"
+              className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+            >
+              <div className="w-full rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl">
+                <div className="flex items-center gap-2 text-slate-900">
+                  <Repeat className="h-4 w-4 text-sky-600" />
+                  <h3 className="text-sm font-bold">Replay Limit &amp; Delay</h3>
+                </div>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Koto bar run korben? Ekbar ses hole nirdisto second wait kore abar auto cholbe.
+                </p>
+
+                <div className="mt-3">
+                  <label className="text-[11px] font-semibold text-slate-700">
+                    Repeat Limit (Runs)
+                  </label>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setRepeatLimit((v) => Math.max(1, v - 1))}
+                      className="min-h-[36px] min-w-[36px] rounded-lg border border-slate-200 bg-slate-50 text-sm font-bold text-slate-700"
+                    >
+                      -
+                    </button>
+                    <input
+                      type="number"
+                      min={1}
+                      max={999}
+                      value={repeatLimit}
+                      onChange={(e) =>
+                        setRepeatLimit(Math.max(1, Math.min(999, Number(e.target.value) || 1)))
+                      }
+                      className="h-9 w-full rounded-lg border border-slate-300 px-2 text-center font-mono text-sm font-bold text-slate-900"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setRepeatLimit((v) => Math.min(999, v + 1))}
+                      className="min-h-[36px] min-w-[36px] rounded-lg border border-slate-200 bg-slate-50 text-sm font-bold text-slate-700"
+                    >
+                      +
+                    </button>
+                  </div>
+                  <div className="mt-1.5 grid grid-cols-5 gap-1">
+                    {[1, 2, 4, 5, 10].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setRepeatLimit(preset)}
+                        className={`rounded-md border py-1 text-[11px] font-semibold ${
+                          repeatLimit === preset
+                            ? 'border-sky-600 bg-sky-50 text-sky-700'
+                            : 'border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {preset}x
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-3">
+                  <label className="text-[11px] font-semibold text-slate-700">
+                    Wait between runs: {waitBetweenRunsSec}s
+                  </label>
+                  <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                    {[5, 7, 10].map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => setWaitBetweenRunsSec(sec)}
+                        className={`rounded-md border py-1.5 text-[11px] font-semibold ${
+                          waitBetweenRunsSec === sec
+                            ? 'border-sky-600 bg-sky-50 text-sky-700'
+                            : 'border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {sec}s
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-4 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowReplayDialog(false)}
+                    className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={launchReplayWithConfig}
+                    className="rounded-lg border border-emerald-600 bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+                  >
+                    Start ({repeatLimit}x)
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* FLOATING OVERLAY (Active during RECORDING — explicitly excluded from capture) */}
           {mode === 'RECORDING' && (
             <div
@@ -758,20 +908,24 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
               onPointerMove={(e) => e.stopPropagation()}
               onPointerUp={(e) => e.stopPropagation()}
               style={{ left: overlayPos.x, top: overlayPos.y }}
-              className="absolute z-40 flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900/95 px-2.5 py-1.5 text-white shadow-lg backdrop-blur-md"
+              className="absolute z-40 flex items-center gap-1 rounded-full border border-slate-700 bg-slate-900/95 px-2 py-1 text-white shadow-lg backdrop-blur-md"
             >
               <div
                 onPointerDown={handleOverlayPointerDown}
                 onPointerMove={handleOverlayPointerMove}
                 onPointerUp={handleOverlayPointerUp}
                 title="Drag overlay"
-                className="flex min-h-[32px] cursor-grab items-center px-0.5 text-slate-400 active:cursor-grabbing"
+                className="flex min-h-[30px] cursor-grab items-center px-0.5 text-slate-400 active:cursor-grabbing"
               >
-                <GripVertical className="h-4 w-4" />
+                <GripVertical className="h-3.5 w-3.5" />
               </div>
 
-              <span className="flex items-center gap-1.5 pr-1 font-mono text-[11px] font-medium tabular-nums text-slate-200">
-                <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
+              <span className="flex min-w-[34px] items-center gap-1 font-mono text-[11px] font-medium tabular-nums text-slate-200">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    isRecordingPaused ? 'bg-amber-400' : 'bg-red-500 animate-pulse'
+                  }`}
+                />
                 {gestures.length}
               </span>
 
@@ -780,16 +934,34 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                 data-overlay-exclude="true"
                 onClick={(e) => {
                   e.stopPropagation();
+                  setIsRecordingPaused((p) => {
+                    if (p) lastGestureEndRef.current = performance.now();
+                    return !p;
+                  });
+                }}
+                className={`inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold text-white ${
+                  isRecordingPaused ? 'bg-sky-600' : 'bg-slate-700 hover:bg-slate-600'
+                }`}
+              >
+                {isRecordingPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+                {isRecordingPaused ? 'Resume' : 'Pause'}
+              </button>
+
+              <button
+                type="button"
+                data-overlay-exclude="true"
+                onClick={(e) => {
+                  e.stopPropagation();
                   onFinishRecord();
                 }}
-                className="min-h-[32px] whitespace-nowrap rounded-full bg-red-600 px-3 py-1 text-xs font-semibold text-white transition-transform hover:bg-red-500 active:scale-95"
+                className="min-h-[30px] whitespace-nowrap rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white transition-transform hover:bg-red-500 active:scale-95"
               >
                 Finished Record
               </button>
             </div>
           )}
 
-          {/* FLOATING STOP REPLAY OVERLAY (Active during REPLAYING — excluded) */}
+          {/* FLOATING REPLAY / COOLDOWN BADGE (Active during REPLAYING — excluded) */}
           {mode === 'REPLAYING' && (
             <div
               data-overlay-exclude="true"
@@ -797,7 +969,9 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
             >
               <Layers className="h-3.5 w-3.5 text-sky-400" />
               <span className="whitespace-nowrap font-mono text-[11px] tabular-nums">
-                Step {activeReplayStep ?? 1}/{gestures.length}
+                {waitRemainingSec !== null
+                  ? `Run ${currentRun}/${replayConfigRef.current.repeatLimit} done · Wait ${waitRemainingSec}s`
+                  : `Run ${currentRun}/${replayConfigRef.current.repeatLimit} · ${activeReplayStep ?? 1}/${gestures.length}`}
               </span>
               <button
                 type="button"
