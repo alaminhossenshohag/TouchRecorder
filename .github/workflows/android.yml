@@ -33,8 +33,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure Android SDK 35
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "${ANDROID_HOME}/cmdline-tools" -name sdkmanager -type f | head -n 1)"
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
@@ -93,9 +99,23 @@ jobs:
           path: build-outputs/TouchRecorder.apk
           if-no-files-found: error
 
+      - name: Prepare Release Notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        id: release_notes
+        run: |
+          if [ "${{ steps.signing_check.outputs.has_signing }}" = "true" ]; then
+            echo "name=Touch Recorder ${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+            echo "body=Signed Release APK (TouchRecorder.apk) built from commit ${{ github.sha }}." >> "$GITHUB_OUTPUT"
+          else
+            echo "name=Touch Recorder ${{ github.ref_name }} (Debug APK)" >> "$GITHUB_OUTPUT"
+            echo "body=Installable Debug APK (TouchRecorder-debug.apk) built from commit ${{ github.sha }}. Release keystore secrets are not configured yet, so a debug-signed APK is attached." >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Publish GitHub Release (on version tag)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: ${{ steps.release_notes.outputs.name }}
+          body: ${{ steps.release_notes.outputs.body }}
           files: build-outputs/*.apk
-          generate_release_notes: true
+          generate_release_notes: false
