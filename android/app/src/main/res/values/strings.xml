@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Touch Recorder</string>
+    <string name="accessibility_service_description">Allows Touch Recorder to replay your recorded taps, swipes, and wait timings across apps, and display the floating Finished Record overlay while excluding Touch Recorder controls.</string>
+</resources>

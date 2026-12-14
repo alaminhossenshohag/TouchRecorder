@@ -1,0 +1,6 @@
+{
+  "name": "Touch Recorder",
+  "description": "Record and replay exact mobile taps, swipes, and wait timings with a floating overlay while excluding app and overlay controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
