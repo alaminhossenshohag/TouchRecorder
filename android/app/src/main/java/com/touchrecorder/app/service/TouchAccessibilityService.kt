@@ -73,7 +73,6 @@ class TouchAccessibilityService : AccessibilityService() {
     private var isOwnAppInForeground = false
     private var ignoreCurrentTouch = false
     private var nextGestureId = 1L
-    private var lastActivePackageName: String? = null
 
     private var replayJob: Job? = null
 
@@ -87,7 +86,6 @@ class TouchAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
-        lastActivePackageName = pkg
         if (GestureRepository.recorderState.value == RecorderState.RECORDING) {
             val ownAppActive = pkg == packageName
             if (ownAppActive != isOwnAppInForeground) {
@@ -120,6 +118,7 @@ class TouchAccessibilityService : AccessibilityService() {
         if (GestureRepository.recorderState.value != RecorderState.IDLE) return
         GestureRepository.setError(null)
         recordedBuffer.clear()
+        GestureRepository.setLiveGestures(emptyList())
         activeStrokePoints.clear()
         nextGestureId = 1L
         lastGestureEndTimeMs = SystemClock.uptimeMillis()
@@ -133,6 +132,7 @@ class TouchAccessibilityService : AccessibilityService() {
 
     fun finishRecording(bringAppToFront: Boolean = true) {
         if (GestureRepository.recorderState.value != RecorderState.RECORDING) return
+        mainHandler.removeCallbacksAndMessages(null)
         removeRecordingOverlays()
         val snapshot = recordedBuffer.toList()
         GestureRepository.saveGestures(this, snapshot)
@@ -171,7 +171,6 @@ class TouchAccessibilityService : AccessibilityService() {
 
         replayJob = serviceScope.launch {
             try {
-                // Brief settle delay after minimizing Touch Recorder
                 delay(450L)
 
                 for (run in 1..safeRepeatCount) {
@@ -191,7 +190,6 @@ class TouchAccessibilityService : AccessibilityService() {
                         }
                     }
 
-                    // If more runs remain, wait the configured 5-10s (or custom) cooldown automatically
                     if (run < safeRepeatCount && safeWaitSec > 0) {
                         for (sec in safeWaitSec downTo 1) {
                             GestureRepository.setReplayWaitRemaining(sec)
@@ -230,7 +228,6 @@ class TouchAccessibilityService : AccessibilityService() {
         val wm = windowManager ?: return
         removeRecordingOverlays()
 
-        // Keep system status bar & navigation bar free so Back/Home/Recents never freeze.
         val captureLp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -254,7 +251,6 @@ class TouchAccessibilityService : AccessibilityService() {
         wm.addView(captureView, captureLp)
         syncCaptureTouchability()
 
-        // Separate higher-z window for floating controls ("Pause/Resume" + "Finished Record").
         val controlLp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -282,12 +278,22 @@ class TouchAccessibilityService : AccessibilityService() {
         val currentlyNotTouchable =
             (lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0
 
-        if (shouldPassThrough && !currentlyNotTouchable) {
-            lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-            runCatching { wm.updateViewLayout(captureView, lp) }
-        } else if (!shouldPassThrough && currentlyNotTouchable) {
-            lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-            runCatching { wm.updateViewLayout(captureView, lp) }
+        if (shouldPassThrough) {
+            if (captureView.visibility != View.GONE) {
+                captureView.visibility = View.GONE
+            }
+            if (!currentlyNotTouchable) {
+                lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                runCatching { wm.updateViewLayout(captureView, lp) }
+            }
+        } else {
+            if (captureView.visibility != View.VISIBLE) {
+                captureView.visibility = View.VISIBLE
+            }
+            if (currentlyNotTouchable) {
+                lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                runCatching { wm.updateViewLayout(captureView, lp) }
+            }
         }
     }
 
@@ -339,7 +345,6 @@ class TouchAccessibilityService : AccessibilityService() {
             }
         }
 
-        // Fixed minWidth prevents WindowManager relayout lag when count digits change
         val countLabel = TextView(this).apply {
             text = "REC · 0"
             setTextColor(Color.parseColor("#F8FAFC"))
@@ -424,7 +429,7 @@ class TouchAccessibilityService : AccessibilityService() {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val excluded = GestureProcessor.shouldExcludeEvent(
-                    activePackageName = lastActivePackageName,
+                    activePackageName = if (isOwnAppInForeground) packageName else null,
                     ownPackageName = packageName,
                     rawX = event.rawX,
                     rawY = event.rawY,
@@ -488,6 +493,7 @@ class TouchAccessibilityService : AccessibilityService() {
                 )
 
                 recordedBuffer.add(gesture)
+                GestureRepository.setLiveGestures(recordedBuffer.toList())
                 controlCountLabel?.text = "REC · ${recordedBuffer.size}"
                 lastGestureEndTimeMs = upTimeMs
 
@@ -509,11 +515,16 @@ class TouchAccessibilityService : AccessibilityService() {
         return out
     }
 
+    /**
+     * Detaches the capture overlay (View.GONE + FLAG_NOT_TOUCHABLE) and waits 65ms
+     * for Android InputDispatcher to commit the window removal BEFORE calling
+     * dispatchGesture(), ensuring taps and swipes reliably reach the underlying app.
+     */
     private fun forwardGestureThroughCaptureLayer(gesture: RecordedGesture) {
         val forwardDurationMs = when (gesture.type) {
-            GestureType.TAP -> 30L
-            GestureType.LONG_PRESS -> gesture.durationMs.coerceIn(280L, 600L)
-            GestureType.SWIPE -> gesture.durationMs.coerceIn(70L, 320L)
+            GestureType.TAP -> 60L
+            GestureType.LONG_PRESS -> gesture.durationMs.coerceIn(300L, 650L)
+            GestureType.SWIPE -> gesture.durationMs.coerceIn(130L, 380L)
         }
         val desc = buildGestureDescription(gesture, forwardDurationMs) ?: return
 
@@ -526,27 +537,34 @@ class TouchAccessibilityService : AccessibilityService() {
                 syncCaptureTouchability()
             }
         }
-        mainHandler.postDelayed(restoreRunnable, forwardDurationMs + 90L)
 
-        val dispatched = dispatchGesture(
-            desc,
-            object : GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription?) {
-                    mainHandler.removeCallbacks(restoreRunnable)
-                    restoreRunnable.run()
-                }
+        // Wait 65ms for SurfaceFlinger / InputDispatcher to finish hiding captureOverlayView
+        mainHandler.postDelayed({
+            if (GestureRepository.recorderState.value != RecorderState.RECORDING) {
+                restoreRunnable.run()
+                return@postDelayed
+            }
+            mainHandler.postDelayed(restoreRunnable, forwardDurationMs + 140L)
+            val dispatched = dispatchGesture(
+                desc,
+                object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        mainHandler.removeCallbacks(restoreRunnable)
+                        mainHandler.postDelayed(restoreRunnable, 30L)
+                    }
 
-                override fun onCancelled(gestureDescription: GestureDescription?) {
-                    mainHandler.removeCallbacks(restoreRunnable)
-                    restoreRunnable.run()
-                }
-            },
-            mainHandler
-        )
-        if (!dispatched) {
-            mainHandler.removeCallbacks(restoreRunnable)
-            restoreRunnable.run()
-        }
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        mainHandler.removeCallbacks(restoreRunnable)
+                        restoreRunnable.run()
+                    }
+                },
+                mainHandler
+            )
+            if (!dispatched) {
+                mainHandler.removeCallbacks(restoreRunnable)
+                restoreRunnable.run()
+            }
+        }, 65L)
     }
 
     private fun buildGestureDescription(
@@ -669,6 +687,7 @@ class TouchAccessibilityService : AccessibilityService() {
     }
 
     private fun stopAllOverlaysAndJobs() {
+        mainHandler.removeCallbacksAndMessages(null)
         replayJob?.cancel()
         replayJob = null
         removeRecordingOverlays()

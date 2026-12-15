@@ -1,5 +1,6 @@
 package com.touchrecorder.app
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -10,15 +11,19 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -66,6 +71,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -73,11 +79,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.touchrecorder.app.data.GestureRepository
+import com.touchrecorder.app.model.GestureProcessor
 import com.touchrecorder.app.model.GestureType
 import com.touchrecorder.app.model.RecordedGesture
 import com.touchrecorder.app.model.RecorderState
 import com.touchrecorder.app.service.TouchAccessibilityService
 import com.touchrecorder.app.ui.theme.TouchRecorderTheme
+
+private const val TELEGRAM_USERNAME = "alaminhossainshohag"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -145,6 +154,7 @@ fun TouchRecorderScreen(onMinimizeApp: () -> Unit) {
                 .padding(horizontal = 20.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // App Logo + Header
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -300,10 +310,16 @@ fun TouchRecorderScreen(onMinimizeApp: () -> Unit) {
                 }
             }
 
-            RecordedSummaryCard(
+            // Detailed Recording Log Blank Box
+            RecordingActivityLogBox(
                 gestures = gestures,
                 canClear = recorderState == RecorderState.IDLE && gestures.isNotEmpty(),
                 onClear = { GestureRepository.clearGestures(context) }
+            )
+
+            // Support Footer with Telegram Logo -> @alaminhossainshohag
+            TelegramSupportFooter(
+                onOpenTelegram = { openTelegramSupport(context) }
             )
         }
     }
@@ -322,6 +338,186 @@ fun TouchRecorderScreen(onMinimizeApp: () -> Unit) {
                 }
             }
         )
+    }
+}
+
+private fun openTelegramSupport(context: Context) {
+    val appUri = Uri.parse("tg://resolve?domain=$TELEGRAM_USERNAME")
+    val webUri = Uri.parse("https://t.me/$TELEGRAM_USERNAME")
+    val appOpened = runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, appUri))
+    }.isSuccess
+    if (!appOpened) {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, webUri))
+        }
+    }
+}
+
+@Composable
+private fun RecordingActivityLogBox(
+    gestures: List<RecordedGesture>,
+    canClear: Boolean,
+    onClear: () -> Unit
+) {
+    val totalTimeMs = gestures.sumOf { it.delayBeforeMs + it.durationMs }
+    val tapCount = gestures.count { it.type == GestureType.TAP }
+    val holdCount = gestures.count { it.type == GestureType.LONG_PRESS }
+    val swipeCount = gestures.count { it.type == GestureType.SWIPE }
+
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Recording Action Box",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (gestures.isEmpty()) {
+                            "Blank log · Waiting for recording"
+                        } else {
+                            "${gestures.size} steps · $tapCount click · $holdCount hold · $swipeCount swipe · ${GestureProcessor.formatDuration(totalTimeMs)}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (canClear) {
+                    TextButton(onClick = onClear) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Clear recording",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Clear")
+                    }
+                }
+            }
+
+            // Inner Log Box (Blank box when empty, detailed step-by-step log when recorded)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 140.dp, max = 300.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    .padding(12.dp)
+            ) {
+                if (gestures.isEmpty()) {
+                    Text(
+                        text = "No actions recorded yet.\nClicks, wait durations, long press times, and scroll up/down distances will appear here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.CenterStart)
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        gestures.forEachIndexed { idx, gesture ->
+                            val info = GestureProcessor.describeGesture(gesture)
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "#${idx + 1} · ${info.waitLabel} -> ${info.title}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = info.detail,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (idx < gestures.lastIndex) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TelegramSupportFooter(onOpenTelegram: () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = "Support",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "@$TELEGRAM_USERNAME",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            OutlinedButton(
+                onClick = onOpenTelegram,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Color(0xFF26A5E4)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = Color(0xFF26A5E4).copy(alpha = 0.1f),
+                    contentColor = Color(0xFF0284C7)
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_telegram),
+                    contentDescription = "Telegram Support",
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Telegram",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
     }
 }
 
@@ -581,89 +777,6 @@ private fun PermissionSetupCard(
                     modifier = Modifier.align(Alignment.End)
                 ) {
                     Text("Greyed out? Open App Info -> Allow restricted settings")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RecordedSummaryCard(
-    gestures: List<RecordedGesture>,
-    canClear: Boolean,
-    onClear: () -> Unit
-) {
-    val totalTimeMs = gestures.sumOf { it.delayBeforeMs + it.durationMs }
-    val tapCount = gestures.count { it.type == GestureType.TAP || it.type == GestureType.LONG_PRESS }
-    val swipeCount = gestures.count { it.type == GestureType.SWIPE }
-
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Recorded Sequence",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                if (canClear) {
-                    TextButton(onClick = onClear) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Clear recording",
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Clear")
-                    }
-                }
-            }
-
-            if (gestures.isEmpty()) {
-                Text(
-                    text = "No touches recorded yet. Tap Start Record to launch the floating overlay, perform taps/swipes/waits on your phone, then tap Finished Record.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                Text(
-                    text = "${gestures.size} steps · $tapCount taps · $swipeCount swipes · ${totalTimeMs}ms total",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                gestures.take(8).forEachIndexed { idx, item ->
-                    val start = item.points.firstOrNull()
-                    val end = item.points.lastOrNull()
-                    val coords = if (start != null && end != null && item.type == GestureType.SWIPE) {
-                        "(${start.x.toInt()},${start.y.toInt()}) -> (${end.x.toInt()},${end.y.toInt()})"
-                    } else if (start != null) {
-                        "(${start.x.toInt()},${start.y.toInt()})"
-                    } else {
-                        ""
-                    }
-                    Text(
-                        text = "#${idx + 1} · Wait ${item.delayBeforeMs}ms · ${item.type.name} $coords · ${item.durationMs}ms",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                if (gestures.size > 8) {
-                    Text(
-                        text = "+ ${gestures.size - 8} more steps saved",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }

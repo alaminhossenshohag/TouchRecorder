@@ -35,7 +35,6 @@ class TouchModelsTest {
     fun shouldExcludeEvent_excludesOwnAppAndOverlayRect() {
         val overlayRect = ScreenRect(left = 20, top = 140, right = 320, bottom = 220)
 
-        // Click inside own Touch Recorder app must NOT be recorded
         assertTrue(
             GestureProcessor.shouldExcludeEvent(
                 activePackageName = "com.touchrecorder.app",
@@ -46,7 +45,6 @@ class TouchModelsTest {
             )
         )
 
-        // Click on the floating Finished Record overlay must NOT be recorded
         assertTrue(
             GestureProcessor.shouldExcludeEvent(
                 activePackageName = "com.example.targetapp",
@@ -57,7 +55,6 @@ class TouchModelsTest {
             )
         )
 
-        // Click on external target app outside overlay MUST be recorded
         assertFalse(
             GestureProcessor.shouldExcludeEvent(
                 activePackageName = "com.example.targetapp",
@@ -67,6 +64,21 @@ class TouchModelsTest {
                 controlOverlayRect = overlayRect
             )
         )
+    }
+
+    @Test
+    fun describeGesture_reportsScrollDirectionAndDuration() {
+        val scrollDownGesture = RecordedGesture(
+            id = 1L,
+            points = listOf(TouchPoint(540f, 1400f, 0L), TouchPoint(540f, 700f, 280L)),
+            durationMs = 280L,
+            delayBeforeMs = 1200L,
+            type = GestureType.SWIPE
+        )
+        val desc = GestureProcessor.describeGesture(scrollDownGesture)
+        assertTrue(desc.title.contains("Scroll Down / Swipe Up (700 px)"))
+        assertTrue(desc.waitLabel.contains("1.20s"))
+        assertTrue(desc.detail.contains("280 ms"))
     }
 
     @Test

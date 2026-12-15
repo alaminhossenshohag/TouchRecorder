@@ -81,6 +81,10 @@ object GestureRepository {
         }
     }
 
+    fun setLiveGestures(items: List<RecordedGesture>) {
+        _gestures.value = items
+    }
+
     fun setReplayIndex(index: Int?) {
         _replayIndex.value = index
     }

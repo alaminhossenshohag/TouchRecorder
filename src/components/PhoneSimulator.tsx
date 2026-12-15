@@ -623,16 +623,33 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600">
-                <p className="font-semibold text-slate-800">
-                  {gestures.length === 0
-                    ? 'No recording saved yet'
-                    : `${gestures.length} gesture${gestures.length === 1 ? '' : 's'} saved`}
-                </p>
-                <p className="mt-1 leading-relaxed text-slate-500">
-                  Start Replay asks your Repeat Limit (e.g. 4x) and runs automatically with a 5–10s
-                  pause between runs.
-                </p>
+              <div className="space-y-2.5">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+                  <p className="font-semibold text-slate-800">
+                    {gestures.length === 0
+                      ? 'No recording saved yet'
+                      : `${gestures.length} gesture${gestures.length === 1 ? '' : 's'} saved`}
+                  </p>
+                  <p className="mt-0.5 leading-relaxed text-slate-500">
+                    Action log updates with clicks, waits, press times, and scroll up/down distances.
+                  </p>
+                </div>
+
+                <a
+                  href="https://t.me/alaminhossainshohag"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-between rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs font-semibold text-sky-800 transition-colors hover:bg-sky-100"
+                >
+                  <span>Support · @alaminhossainshohag</span>
+                  <svg viewBox="0 0 240 240" className="h-5 w-5 shrink-0" aria-hidden="true">
+                    <circle cx="120" cy="120" r="120" fill="#26A5E4" />
+                    <path
+                      fill="#FFFFFF"
+                      d="M54.3 118.8c35-15.2 58.3-25.3 70-30.1 33.3-13.9 40.3-16.3 44.8-16.4 1 0 3.2.2 4.6 1.4 1.2 1 1.5 2.3 1.7 3.3.2 1 .4 3.1.2 4.8-1.8 19-9.6 65.1-13.6 86.3-1.7 9-5 12-8.2 12.3-7 .6-12.3-4.6-19-9-10.6-6.9-16.5-11.2-26.8-18-11.9-7.8-4.2-12.1 2.6-19.1 1.8-1.8 32.5-29.8 33.1-32.3.1-.3.1-1.5-.6-2.1-.7-.6-1.7-.4-2.5-.2-1.1.2-17.9 11.4-50.6 33.5-4.8 3.3-9.1 4.9-13 4.8-4.3-.1-12.5-2.4-18.7-4.4-7.5-2.4-13.5-3.7-13-7.9.3-2.2 3.3-4.4 8.9-6.7z"
+                    />
+                  </svg>
+                </a>
               </div>
             </div>
           ) : (
