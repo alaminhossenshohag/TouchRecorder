@@ -79,6 +79,17 @@ class TouchModelsTest {
         assertTrue(desc.title.contains("Scroll Down / Swipe Up (700 px)"))
         assertTrue(desc.waitLabel.contains("1.20s"))
         assertTrue(desc.detail.contains("280 ms"))
+
+        val backGesture = RecordedGesture(
+            id = 2L,
+            points = emptyList(),
+            durationMs = 50L,
+            delayBeforeMs = 500L,
+            type = GestureType.BACK
+        )
+        val backDesc = GestureProcessor.describeGesture(backGesture)
+        assertEquals("Back Button Press", backDesc.title)
+        assertEquals("Wait 500 ms", backDesc.waitLabel)
     }
 
     @Test

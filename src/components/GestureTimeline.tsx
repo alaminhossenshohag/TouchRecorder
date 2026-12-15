@@ -17,6 +17,9 @@ function formatDuration(ms: number): string {
 }
 
 function describeGesture(gesture: RecordedGesture): { title: string; detail: string } {
+  if (gesture.type === 'BACK') {
+    return { title: 'Back Button Press', detail: 'System Back navigation' };
+  }
   const start = gesture.points[0];
   const end = gesture.points[gesture.points.length - 1];
   if (!start || !end) {

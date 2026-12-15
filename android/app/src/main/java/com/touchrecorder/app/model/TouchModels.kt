@@ -9,7 +9,8 @@ import kotlin.math.roundToInt
 enum class GestureType {
     TAP,
     LONG_PRESS,
-    SWIPE
+    SWIPE,
+    BACK
 }
 
 enum class RecorderState {
@@ -114,6 +115,14 @@ object GestureProcessor {
 
     fun describeGesture(gesture: RecordedGesture): GestureDetail {
         val waitLabel = "Wait ${formatDuration(gesture.delayBeforeMs)}"
+        if (gesture.type == GestureType.BACK) {
+            return GestureDetail(
+                title = "Back Button Press",
+                detail = "System Back navigation",
+                waitLabel = waitLabel
+            )
+        }
+
         val start = gesture.points.firstOrNull()
         val end = gesture.points.lastOrNull()
 
@@ -158,6 +167,11 @@ object GestureProcessor {
                     waitLabel = waitLabel
                 )
             }
+            GestureType.BACK -> GestureDetail(
+                title = "Back Button Press",
+                detail = "System Back navigation",
+                waitLabel = waitLabel
+            )
         }
     }
 

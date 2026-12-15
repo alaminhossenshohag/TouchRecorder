@@ -478,43 +478,24 @@ private fun TelegramSupportFooter(onOpenTelegram: () -> Unit) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text(
-                    text = "Support",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "@$TELEGRAM_USERNAME",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                text = "Support",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
 
-            OutlinedButton(
+            IconButton(
                 onClick = onOpenTelegram,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, Color(0xFF26A5E4)),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = Color(0xFF26A5E4).copy(alpha = 0.1f),
-                    contentColor = Color(0xFF0284C7)
-                ),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.ic_telegram),
-                    contentDescription = "Telegram Support",
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Telegram",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold
+                    contentDescription = "Support",
+                    modifier = Modifier.size(36.dp)
                 )
             }
         }

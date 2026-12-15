@@ -14,6 +14,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -95,6 +96,32 @@ class TouchAccessibilityService : AccessibilityService() {
         }
     }
 
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (
+            GestureRepository.recorderState.value == RecorderState.RECORDING &&
+            !isCapturePausedByUser &&
+            !isOwnAppInForeground &&
+            event.keyCode == KeyEvent.KEYCODE_BACK &&
+            event.action == KeyEvent.ACTION_UP
+        ) {
+            val now = SystemClock.uptimeMillis()
+            val delayBeforeMs = max(0L, now - lastGestureEndTimeMs)
+            val backGesture = RecordedGesture(
+                id = nextGestureId++,
+                points = emptyList(),
+                durationMs = 50L,
+                delayBeforeMs = delayBeforeMs,
+                type = GestureType.BACK
+            )
+            recordedBuffer.add(backGesture)
+            GestureRepository.setLiveGestures(recordedBuffer.toList())
+            controlCountLabel?.text = "REC · ${recordedBuffer.size}"
+            lastGestureEndTimeMs = now
+        }
+        // Never block system key events; let Android handle Back normally.
+        return false
+    }
+
     override fun onInterrupt() {
         stopAllOverlaysAndJobs()
     }
@@ -121,9 +148,10 @@ class TouchAccessibilityService : AccessibilityService() {
         GestureRepository.setLiveGestures(emptyList())
         activeStrokePoints.clear()
         nextGestureId = 1L
-        lastGestureEndTimeMs = SystemClock.uptimeMillis()
+        lastGestureEndTimeMs = SystemClock.uptimeMillis() + 250L
         isForwardingGesture = false
         isCapturePausedByUser = false
+        isOwnAppInForeground = false
         ignoreCurrentTouch = false
 
         GestureRepository.setRecorderState(RecorderState.RECORDING)
@@ -184,9 +212,15 @@ class TouchAccessibilityService : AccessibilityService() {
                         if (gesture.delayBeforeMs > 0L) {
                             delay(gesture.delayBeforeMs)
                         }
-                        val description = buildGestureDescription(gesture, gesture.durationMs)
-                        if (description != null) {
-                            dispatchGestureSuspend(description)
+
+                        if (gesture.type == GestureType.BACK) {
+                            performGlobalAction(GLOBAL_ACTION_BACK)
+                            delay(150L)
+                        } else {
+                            val description = buildGestureDescription(gesture, gesture.durationMs)
+                            if (description != null) {
+                                dispatchGestureSuspend(description)
+                            }
                         }
                     }
 
@@ -278,22 +312,12 @@ class TouchAccessibilityService : AccessibilityService() {
         val currentlyNotTouchable =
             (lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0
 
-        if (shouldPassThrough) {
-            if (captureView.visibility != View.GONE) {
-                captureView.visibility = View.GONE
-            }
-            if (!currentlyNotTouchable) {
-                lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                runCatching { wm.updateViewLayout(captureView, lp) }
-            }
-        } else {
-            if (captureView.visibility != View.VISIBLE) {
-                captureView.visibility = View.VISIBLE
-            }
-            if (currentlyNotTouchable) {
-                lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-                runCatching { wm.updateViewLayout(captureView, lp) }
-            }
+        if (shouldPassThrough && !currentlyNotTouchable) {
+            lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            runCatching { wm.updateViewLayout(captureView, lp) }
+        } else if (!shouldPassThrough && currentlyNotTouchable) {
+            lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            runCatching { wm.updateViewLayout(captureView, lp) }
         }
     }
 
@@ -516,15 +540,16 @@ class TouchAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Detaches the capture overlay (View.GONE + FLAG_NOT_TOUCHABLE) and waits 65ms
-     * for Android InputDispatcher to commit the window removal BEFORE calling
-     * dispatchGesture(), ensuring taps and swipes reliably reach the underlying app.
+     * Uses FLAG_NOT_TOUCHABLE (without View.GONE layout churn) + 32ms (~2 frames) settle
+     * so rapid tapping (10-20 touches) is captured reliably while taps/swipes reach the app below.
+     * Updates lastGestureEndTimeMs upon completion so recorded wait durations match user timing.
      */
     private fun forwardGestureThroughCaptureLayer(gesture: RecordedGesture) {
         val forwardDurationMs = when (gesture.type) {
-            GestureType.TAP -> 60L
-            GestureType.LONG_PRESS -> gesture.durationMs.coerceIn(300L, 650L)
-            GestureType.SWIPE -> gesture.durationMs.coerceIn(130L, 380L)
+            GestureType.TAP -> 40L
+            GestureType.LONG_PRESS -> gesture.durationMs.coerceIn(280L, 600L)
+            GestureType.SWIPE -> gesture.durationMs.coerceIn(110L, 320L)
+            GestureType.BACK -> return
         }
         val desc = buildGestureDescription(gesture, forwardDurationMs) ?: return
 
@@ -534,23 +559,23 @@ class TouchAccessibilityService : AccessibilityService() {
         val restoreRunnable = Runnable {
             if (isForwardingGesture) {
                 isForwardingGesture = false
+                lastGestureEndTimeMs = SystemClock.uptimeMillis()
                 syncCaptureTouchability()
             }
         }
 
-        // Wait 65ms for SurfaceFlinger / InputDispatcher to finish hiding captureOverlayView
         mainHandler.postDelayed({
             if (GestureRepository.recorderState.value != RecorderState.RECORDING) {
                 restoreRunnable.run()
                 return@postDelayed
             }
-            mainHandler.postDelayed(restoreRunnable, forwardDurationMs + 140L)
+            mainHandler.postDelayed(restoreRunnable, forwardDurationMs + 100L)
             val dispatched = dispatchGesture(
                 desc,
                 object : GestureResultCallback() {
                     override fun onCompleted(gestureDescription: GestureDescription?) {
                         mainHandler.removeCallbacks(restoreRunnable)
-                        mainHandler.postDelayed(restoreRunnable, 30L)
+                        restoreRunnable.run()
                     }
 
                     override fun onCancelled(gestureDescription: GestureDescription?) {
@@ -564,7 +589,7 @@ class TouchAccessibilityService : AccessibilityService() {
                 mainHandler.removeCallbacks(restoreRunnable)
                 restoreRunnable.run()
             }
-        }, 65L)
+        }, 32L)
     }
 
     private fun buildGestureDescription(

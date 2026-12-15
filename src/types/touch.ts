@@ -1,4 +1,4 @@
-export type GestureType = 'TAP' | 'LONG_PRESS' | 'SWIPE';
+export type GestureType = 'TAP' | 'LONG_PRESS' | 'SWIPE' | 'BACK';
 
 export type RecorderMode = 'IDLE' | 'RECORDING' | 'REPLAYING';
 

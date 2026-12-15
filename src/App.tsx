@@ -211,24 +211,21 @@ export default function App() {
 
         {/* Support Footer */}
         <footer className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white px-6 py-4">
-          <div>
-            <p className="text-sm font-semibold text-slate-900">Support</p>
-            <p className="text-xs text-slate-500">Direct Telegram · @alaminhossainshohag</p>
-          </div>
+          <p className="text-sm font-semibold text-slate-900">Support</p>
           <a
             href="https://t.me/alaminhossainshohag"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[42px] items-center gap-2.5 whitespace-nowrap rounded-xl border border-sky-500 bg-sky-50 px-4 py-2 text-xs font-semibold text-sky-800 transition-colors hover:bg-sky-100"
+            aria-label="Telegram Support"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 transition-colors hover:bg-sky-50"
           >
-            <svg viewBox="0 0 240 240" className="h-5 w-5 shrink-0" aria-hidden="true">
+            <svg viewBox="0 0 240 240" className="h-7 w-7 shrink-0" aria-hidden="true">
               <circle cx="120" cy="120" r="120" fill="#26A5E4" />
               <path
                 fill="#FFFFFF"
                 d="M54.3 118.8c35-15.2 58.3-25.3 70-30.1 33.3-13.9 40.3-16.3 44.8-16.4 1 0 3.2.2 4.6 1.4 1.2 1 1.5 2.3 1.7 3.3.2 1 .4 3.1.2 4.8-1.8 19-9.6 65.1-13.6 86.3-1.7 9-5 12-8.2 12.3-7 .6-12.3-4.6-19-9-10.6-6.9-16.5-11.2-26.8-18-11.9-7.8-4.2-12.1 2.6-19.1 1.8-1.8 32.5-29.8 33.1-32.3.1-.3.1-1.5-.6-2.1-.7-.6-1.7-.4-2.5-.2-1.1.2-17.9 11.4-50.6 33.5-4.8 3.3-9.1 4.9-13 4.8-4.3-.1-12.5-2.4-18.7-4.4-7.5-2.4-13.5-3.7-13-7.9.3-2.2 3.3-4.4 8.9-6.7z"
               />
             </svg>
-            <span>Telegram Support</span>
           </a>
         </footer>
       </main>

@@ -639,10 +639,11 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                   href="https://t.me/alaminhossainshohag"
                   target="_blank"
                   rel="noopener noreferrer"
+                  aria-label="Telegram Support"
                   className="flex items-center justify-between rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs font-semibold text-sky-800 transition-colors hover:bg-sky-100"
                 >
-                  <span>Support · @alaminhossainshohag</span>
-                  <svg viewBox="0 0 240 240" className="h-5 w-5 shrink-0" aria-hidden="true">
+                  <span>Support</span>
+                  <svg viewBox="0 0 240 240" className="h-6 w-6 shrink-0" aria-hidden="true">
                     <circle cx="120" cy="120" r="120" fill="#26A5E4" />
                     <path
                       fill="#FFFFFF"
